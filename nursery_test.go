@@ -80,7 +80,8 @@ func (n *nursery) post(key, body string) (got reply, err error) {
 	}
 	defer response.Body.Close()
 	got.Status = response.StatusCode
-	return got, json.NewDecoder(response.Body).Decode(&got.receipt)
+	err = json.NewDecoder(response.Body).Decode(&got.receipt)
+	return got, err
 }
 
 func (n *nursery) mustPost(key, body string, status int) reply {

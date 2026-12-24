@@ -15,11 +15,11 @@ CREATE TABLE shipments (
 CREATE INDEX shipments_plant_id ON shipments (plant_id);
 
 CREATE TABLE processed_requests (
-    key        uuid        PRIMARY KEY,
-    body_hash  bytea       NOT NULL,
+    request_key uuid        PRIMARY KEY,
+    body_hash   bytea       NOT NULL,
     -- Пустой только внутри транзакции: ключ занимаем до отгрузки, ответ известен после неё.
-    reply      text,
-    created_at timestamptz NOT NULL DEFAULT now()
+    reply       text,
+    created_at  timestamptz NOT NULL DEFAULT now()
 );
 
 -- +goose Down

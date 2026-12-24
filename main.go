@@ -24,7 +24,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer db.Close()
 
 	server := http.Server{Addr: ":8080", Handler: newHandler(db), ReadHeaderTimeout: 5 * time.Second}
 	log.Print("сервер слушает порт 8080")

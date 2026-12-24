@@ -84,7 +84,7 @@ func ship(ctx context.Context, db *pgxpool.Pool, key uuid.UUID, bodyHash [sha256
 
 	// Занимаем ключ. Если запрос с тем же ключом ещё выполняется, база ждёт здесь, чем он кончится.
 	claimed, err := tx.Exec(ctx,
-		`INSERT INTO processed_requests (key, body_hash) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`,
+		`INSERT INTO processed_requests (request_key, body_hash) VALUES ($1, $2) ON CONFLICT (request_key) DO NOTHING`,
 		key, bodyHash[:])
 	if err != nil {
 		return nil, err
@@ -111,7 +111,7 @@ func ship(ctx context.Context, db *pgxpool.Pool, key uuid.UUID, bodyHash [sha256
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE processed_requests SET reply = $2 WHERE key = $1`, key, string(reply)); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE processed_requests SET reply = $2 WHERE request_key = $1`, key, string(reply)); err != nil {
 		return nil, err
 	}
 	return reply, tx.Commit(ctx)
@@ -122,7 +122,7 @@ func savedReply(ctx context.Context, tx pgx.Tx, key uuid.UUID, bodyHash [sha256.
 	var firstHash []byte
 	var reply string
 	err := tx.QueryRow(ctx,
-		`SELECT body_hash, reply FROM processed_requests WHERE key = $1`, key).Scan(&firstHash, &reply)
+		`SELECT body_hash, reply FROM processed_requests WHERE request_key = $1`, key).Scan(&firstHash, &reply)
 	if err != nil {
 		return nil, err
 	}

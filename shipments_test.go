@@ -123,4 +123,8 @@ func TestBadRequests(t *testing.T) {
 		})
 	}
 	n.expect(0, 10)
+
+	// Отказы не заняли ключ: правильный запрос с ним проходит.
+	n.mustPost(key, n.order(5), http.StatusCreated)
+	n.expect(1, 5)
 }
