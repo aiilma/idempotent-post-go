@@ -1,0 +1,29 @@
+services:
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-example}
+    # База живёт в памяти: после docker compose down от неё ничего не остаётся.
+    tmpfs: /var/lib/postgresql
+    healthcheck:
+      # Через TCP: пока образ создаёт базу, он принимает только локальные подключения.
+      test: pg_isready -h 127.0.0.1 -U postgres
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  tests:
+    build: .
+    command: /bin/tests -test.v
+    environment: &database
+      DATABASE_URL: postgres://postgres:${DB_PASSWORD:-example}@db:5432/postgres
+    depends_on: &ready
+      db:
+        condition: service_healthy
+
+  server:
+    build: .
+    environment: *database
+    depends_on: *ready
+    ports:
+      - 127.0.0.1:8080:8080
