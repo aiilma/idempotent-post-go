@@ -2,7 +2,7 @@ services:
   db:
     image: postgres:18.7-alpine
     environment:
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-example}
+      POSTGRES_PASSWORD: example
     # База живёт в памяти: после docker compose down от неё ничего не остаётся.
     tmpfs: /var/lib/postgresql
     healthcheck:
@@ -16,7 +16,7 @@ services:
     build: .
     command: /bin/tests -test.v
     environment: &database
-      DATABASE_URL: postgres://postgres:${DB_PASSWORD:-example}@db:5432/postgres
+      DATABASE_URL: postgres://postgres:example@db:5432/postgres
     depends_on: &ready
       db:
         condition: service_healthy

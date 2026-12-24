@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"testing"
 	"uuid"
@@ -33,16 +34,7 @@ func TestLostReply(t *testing.T) {
 func TestSimultaneousRequests(t *testing.T) {
 	n := newNursery(t, 10)
 	key, body := uuid.New().String(), n.order(5)
-
-	// Чужая незаконченная транзакция держит растение, поэтому первый запрос остановится на полпути.
-	other, err := n.db.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Rollback(t.Context())
-	if _, err := other.Exec(t.Context(), `UPDATE plants SET in_stock = in_stock WHERE id = $1`, n.plant); err != nil {
-		t.Fatal(err)
-	}
+	release := n.holdPlant()
 
 	replies := make(chan reply, 2)
 	send := func() {
@@ -53,16 +45,46 @@ func TestSimultaneousRequests(t *testing.T) {
 		replies <- got
 	}
 	go send()
-	n.waitUntilBlocked("UPDATE plants") // первый занял ключ, записал отгрузку и ждёт растение
+	n.waitQueued("UPDATE plants", true) // первый занял ключ, записал отгрузку и ждёт растение
 	go send()
-	n.waitUntilBlocked("INSERT INTO processed_requests") // второй ждёт, чем кончится первый
-	if err := other.Rollback(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	n.waitQueued("INSERT INTO processed_requests", true) // второй ждёт, чем кончится первый
+	release()
 
 	one, two := <-replies, <-replies
 	if one.Status != http.StatusCreated || one != two {
 		t.Errorf("ответы должны быть одинаковыми, получили %+v и %+v", one, two)
+	}
+	n.expect(1, 5)
+}
+
+// Первый клиент оборвал запрос, пока второй ждал. Первый откатывается, и второй отгружает сам.
+func TestFirstAbortedWhileSecondWaits(t *testing.T) {
+	n := newNursery(t, 10)
+	key, body := uuid.New().String(), n.order(5)
+	release := n.holdPlant()
+
+	firstContext, abortFirst := context.WithCancel(t.Context())
+	defer abortFirst()
+	go n.postContext(firstContext, key, body)
+	n.waitQueued("UPDATE plants", true)
+
+	second := make(chan reply, 1)
+	go func() {
+		got, err := n.post(key, body)
+		if err != nil {
+			t.Error(err)
+		}
+		second <- got
+	}()
+	n.waitQueued("INSERT INTO processed_requests", true)
+
+	// Растение ещё занято, поэтому первый не мог записаться: второй дождался именно отката.
+	abortFirst()
+	n.waitQueued("INSERT INTO processed_requests", false)
+	release()
+
+	if got := <-second; got.Status != http.StatusCreated {
+		t.Errorf("код ответа %d, ожидали %d", got.Status, http.StatusCreated)
 	}
 	n.expect(1, 5)
 }

@@ -9,7 +9,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -25,7 +24,12 @@ func main() {
 		log.Fatal(err)
 	}
 
-	server := http.Server{Addr: ":8080", Handler: newHandler(db), ReadHeaderTimeout: 5 * time.Second}
+	server := http.Server{
+		Addr:    ":8080",
+		Handler: newHandler(db),
+		// Клиент, который не дослал запрос, не держит соединение вечно.
+		ReadTimeout: 2 * requestTimeout,
+	}
 	log.Print("сервер слушает порт 8080")
 	log.Fatal(server.ListenAndServe())
 }

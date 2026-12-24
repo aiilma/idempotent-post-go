@@ -49,7 +49,7 @@ func newHandler(db *pgxpool.Pool) http.Handler {
 
 		key, err := uuid.Parse(r.Header.Get("Idempotency-Key"))
 		if err != nil {
-			respondError(w, refusal{http.StatusBadRequest, "нужен заголовок Idempotency-Key с UUID"})
+			respondError(w, refusal{http.StatusBadRequest, "в заголовке Idempotency-Key нужен UUID без кавычек"})
 			return
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))

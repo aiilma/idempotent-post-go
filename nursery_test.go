@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -66,8 +67,12 @@ type reply struct {
 	receipt
 }
 
-func (n *nursery) post(key, body string) (got reply, err error) {
-	request, err := http.NewRequest("POST", n.server.URL+"/shipments", strings.NewReader(body))
+func (n *nursery) post(key, body string) (reply, error) {
+	return n.postContext(n.t.Context(), key, body)
+}
+
+func (n *nursery) postContext(ctx context.Context, key, body string) (got reply, err error) {
+	request, err := http.NewRequestWithContext(ctx, "POST", n.server.URL+"/shipments", strings.NewReader(body))
 	if err != nil {
 		return got, err
 	}
@@ -111,22 +116,38 @@ func (n *nursery) expect(shipments, inStock int) {
 	}
 }
 
-// waitUntilBlocked ждёт, пока запрос к базе с таким началом не встанет в очередь за чужой транзакцией.
-func (n *nursery) waitUntilBlocked(queryStart string) {
+// holdPlant занимает растение чужой незаконченной транзакцией. Его отгрузки останавливаются на полпути, пока не вызвать release.
+func (n *nursery) holdPlant() (release func()) {
+	n.t.Helper()
+	other, err := n.db.Begin(n.t.Context())
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	release = func() { other.Rollback(context.Background()) }
+	n.t.Cleanup(release)
+	if _, err := other.Exec(n.t.Context(), `UPDATE plants SET in_stock = in_stock WHERE id = $1`, n.plant); err != nil {
+		n.t.Fatal(err)
+	}
+	return release
+}
+
+// waitQueued ждёт, пока запрос к базе с таким началом не встанет в очередь за чужой транзакцией
+// или, если queued равно false, пока он из неё не выйдет.
+func (n *nursery) waitQueued(queryStart string, queued bool) {
 	n.t.Helper()
 	for range 300 {
-		var blocked bool
+		var found bool
 		err := n.db.QueryRow(n.t.Context(),
 			`SELECT EXISTS (SELECT FROM pg_stat_activity
 				WHERE datname = current_database() AND wait_event_type = 'Lock' AND starts_with(query, $1))`,
-			queryStart).Scan(&blocked)
+			queryStart).Scan(&found)
 		if err != nil {
 			n.t.Fatal(err)
 		}
-		if blocked {
+		if found == queued {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	n.t.Fatalf("запрос %q так и не встал в очередь", queryStart)
+	n.t.Fatalf("запрос %q: не дождались, чтобы в очереди было %t", queryStart, queued)
 }
